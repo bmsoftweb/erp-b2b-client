@@ -1,0 +1,6 @@
+{
+  "name": "Portal B2B Multi-Empresa & Pedidos",
+  "description": "Sistema B2B multi-empresa com autenticação CNPJ/Filiais, catálogo dinâmico com regras de preço por volume, emissão ágil de pedidos, limite de crédito em tempo real e máquina de estados rigorosa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
