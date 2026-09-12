@@ -23,7 +23,10 @@ const dbConfig: mysql.PoolOptions = {
   password: required('MYSQL_PASSWORD'),
   database: required('MYSQL_DATABASE'),
   waitForConnections: true,
-  connectionLimit: 10,
+  // Na Vercel cada instancia de funcao tem seu proprio pool e varias podem
+  // existir em paralelo; 10 conexoes por instancia estoura o limite do MySQL
+  // sob carga. Local, onde ha um processo so, o pool maior vale a pena.
+  connectionLimit: process.env.VERCEL ? 2 : 10,
   connectTimeout: 20000,
   enableKeepAlive: true,
   keepAliveInitialDelay: 10000,
