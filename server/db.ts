@@ -6,14 +6,20 @@ import 'dotenv/config';
  * producao). Sem valor padrao: um segredo embutido no codigo vaza junto com o
  * repositorio e continua no historico do git mesmo depois de removido.
  */
+const VARS_OBRIGATORIAS = ['MYSQL_HOST', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_DATABASE'] as const;
+
+/** Nomes das variaveis ausentes. Vazio quando o ambiente esta completo. */
+export const variaveisAusentes: string[] = VARS_OBRIGATORIAS.filter(
+  (n) => !process.env[n] || !String(process.env[n]).trim()
+);
+
+/**
+ * Nao lanca no import. Um throw aqui derruba o modulo inteiro antes de qualquer
+ * rota existir, o que numa funcao serverless vira FUNCTION_INVOCATION_FAILED
+ * sem diagnostico. Falhando na primeira query, o erro chega como JSON na rota.
+ */
 function required(name: string): string {
-  const v = process.env[name];
-  if (!v || !v.trim()) {
-    throw new Error(
-      `Variavel de ambiente ${name} nao definida. Copie .env.example para .env e preencha as credenciais do MySQL.`
-    );
-  }
-  return v.trim();
+  return (process.env[name] || '').trim();
 }
 
 const dbConfig: mysql.PoolOptions = {

@@ -1,7 +1,7 @@
 import express, { Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { pool, checkDbHealth } from './db';
+import { pool, checkDbHealth, variaveisAusentes } from './db';
 import { seedDatabaseIfEmpty } from './seeder';
 
 function verifyPasswordMatch(inputPassword: string, storedHash: string): boolean {
@@ -82,6 +82,28 @@ export function createApp() {
 
   const app = express();
   app.use(express.json());
+
+  // Diagnostico de ambiente. Reporta apenas SE a variavel existe, nunca o valor.
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: variaveisAusentes.length === 0,
+      runtime: process.env.VERCEL ? 'vercel' : 'local',
+      vercelEnv: process.env.VERCEL_ENV || null,
+      node: process.version,
+      variaveisAusentes,
+    });
+  });
+
+  // Sem credenciais nao ha o que fazer: responde JSON claro em vez de estourar.
+  app.use('/api', (_req: Request, res: Response, next) => {
+    if (variaveisAusentes.length) {
+      return res.status(503).json({
+        error: 'Banco de dados nao configurado neste ambiente.',
+        variaveisAusentes,
+      });
+    }
+    next();
+  });
 
   // ==========================================
   // API ROUTES
