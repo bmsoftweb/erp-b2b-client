@@ -511,8 +511,8 @@ async function startServer() {
   });
 
   // 5. Produtos do Catálogo com Regras de Volume e Fotos
-  // As fotos saem como URL do Vercel Blob (foto1_url..foto4_url). O COALESCE mantem
-  // o base64 antigo como fallback para produtos ainda nao migrados; ver scripts/002-migrate-fotos-to-blob.mjs.
+  // As fotos saem como URL (foto1_url..foto4_url), preenchidas pelo integrador.
+  // O COALESCE mantem o base64 antigo como fallback para produtos ainda nao migrados.
   app.get('/api/produtos', async (req: Request, res: Response) => {
     try {
       const empresaId = req.query.empresa_id;
