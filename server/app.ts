@@ -1,8 +1,8 @@
 import express, { Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { pool, checkDbHealth, variaveisAusentes } from './db';
-import { seedDatabaseIfEmpty } from './seeder';
+import { pool, checkDbHealth, variaveisAusentes } from './db.js';
+import { seedDatabaseIfEmpty } from './seeder.js';
 
 function verifyPasswordMatch(inputPassword: string, storedHash: string): boolean {
   if (!storedHash || storedHash.trim() === '') return false;
