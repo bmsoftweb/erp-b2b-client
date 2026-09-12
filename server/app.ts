@@ -60,6 +60,23 @@ async function initCarrinhoTable() {
   }
 }
 
+/**
+ * Agrupa linhas por chave. Usado para resolver N+1: em vez de uma query por
+ * registro, faz-se uma query com IN (...) e agrupa o resultado em memoria.
+ * Com o banco remoto (~700ms de ida e volta) e o pool reduzido das funcoes
+ * serverless, o padrao N+1 leva minutos e estoura o limite de execucao.
+ */
+function agruparPor<T>(linhas: T[], chave: (linha: T) => string): Map<string, T[]> {
+  const mapa = new Map<string, T[]>();
+  for (const linha of linhas) {
+    const k = chave(linha);
+    const atual = mapa.get(k);
+    if (atual) atual.push(linha);
+    else mapa.set(k, [linha]);
+  }
+  return mapa;
+}
+
 let carrinhoInicializado = false;
 
 /**
@@ -488,14 +505,21 @@ export function createApp() {
 
       const [rows] = await pool.query<any[]>(query, params);
 
-      // Obter títulos vencidos para cada cliente
+      // Títulos vencidos de todos os clientes numa query só
+      const idsClientes = rows.map((c) => c.id);
+      const [titulosRows] = idsClientes.length
+        ? await pool.query<any[]>(`
+            SELECT cliente_id, COUNT(*) as count_vencidos, COALESCE(SUM(valor), 0) as total_vencido
+            FROM titulos_financeiros
+            WHERE status = 'vencido' AND cliente_id IN (?)
+            GROUP BY cliente_id
+          `, [idsClientes])
+        : [[] as any[]];
+      const titulosPorCliente = agruparPor(titulosRows as any[], (t) => String(t.cliente_id));
+
       const formatted = await Promise.all(
         rows.map(async (cli) => {
-          const [titulos] = await pool.query<any[]>(`
-            SELECT COUNT(*) as count_vencidos, COALESCE(SUM(valor), 0) as total_vencido
-            FROM titulos_financeiros
-            WHERE cliente_id = ? AND status = 'vencido'
-          `, [cli.id]);
+          const titulos = titulosPorCliente.get(String(cli.id)) || [];
 
           const descontoPct = Math.round((1 - Number(cli.fator_multiplicador || 1)) * 100);
 
@@ -575,15 +599,21 @@ export function createApp() {
         produtos = rowsFallback;
       }
 
-      // Obter regras de volume para cada produto
+      // Regras de volume de todos os produtos numa query só
+      const idsProdutos = produtos.map((p) => p.id);
+      const [regrasRows] = idsProdutos.length
+        ? await pool.query<any[]>(`
+            SELECT produto_id, qtd_minima, desconto_percentual
+            FROM regras_desconto_volume
+            WHERE produto_id IN (?)
+            ORDER BY produto_id ASC, qtd_minima ASC
+          `, [idsProdutos])
+        : [[] as any[]];
+      const regrasPorProduto = agruparPor(regrasRows as any[], (r) => String(r.produto_id));
+
       const formatted = await Promise.all(
         produtos.map(async (p) => {
-          const [regras] = await pool.query<any[]>(`
-            SELECT qtd_minima, desconto_percentual
-            FROM regras_desconto_volume
-            WHERE produto_id = ?
-            ORDER BY qtd_minima ASC
-          `, [p.id]);
+          const regras = regrasPorProduto.get(String(p.id)) || [];
 
           return {
             id: String(p.id),
@@ -648,21 +678,31 @@ export function createApp() {
 
       const [pedidos] = await pool.query<any[]>(query, params);
 
+      // Itens e histórico de todos os pedidos em duas queries, não duas por pedido
+      const idsPedidos = pedidos.map((p) => p.id);
+      const [itensRows] = idsPedidos.length
+        ? await pool.query<any[]>(`
+            SELECT pedido_id, id, produto_id, sku, descricao, unidade, quantidade, preco_tabela, desconto_aplicado_pct, preco_praticado, valor_total
+            FROM pedido_itens
+            WHERE pedido_id IN (?)
+            ORDER BY pedido_id ASC, id ASC
+          `, [idsPedidos])
+        : [[] as any[]];
+      const [historicoRows] = idsPedidos.length
+        ? await pool.query<any[]>(`
+            SELECT pedido_id, id, status_anterior, status_novo, autor_tipo, autor_nome, motivo_justificativa, detalhes, data_hora
+            FROM pedido_historico_status
+            WHERE pedido_id IN (?)
+            ORDER BY pedido_id ASC, data_hora ASC
+          `, [idsPedidos])
+        : [[] as any[]];
+      const itensPorPedido = agruparPor(itensRows as any[], (i) => String(i.pedido_id));
+      const historicoPorPedido = agruparPor(historicoRows as any[], (h) => String(h.pedido_id));
+
       const formatted = await Promise.all(
         pedidos.map(async (ped) => {
-          const [itens] = await pool.query<any[]>(`
-            SELECT id, produto_id, sku, descricao, unidade, quantidade, preco_tabela, desconto_aplicado_pct, preco_praticado, valor_total
-            FROM pedido_itens
-            WHERE pedido_id = ?
-            ORDER BY id ASC
-          `, [ped.id]);
-
-          const [historico] = await pool.query<any[]>(`
-            SELECT id, status_anterior, status_novo, autor_tipo, autor_nome, motivo_justificativa, detalhes, data_hora
-            FROM pedido_historico_status
-            WHERE pedido_id = ?
-            ORDER BY data_hora ASC
-          `, [ped.id]);
+          const itens = itensPorPedido.get(String(ped.id)) || [];
+          const historico = historicoPorPedido.get(String(ped.id)) || [];
 
           return {
             id: String(ped.id),
@@ -983,15 +1023,21 @@ export function createApp() {
 
       const [rows] = await pool.query<any[]>(query, params);
 
-      // Buscar regras de volume para cada produto
+      // Regras de volume dos produtos do carrinho numa query só
+      const idsCarrinho = rows.map((r) => r.produto_id);
+      const [regrasCarrinho] = idsCarrinho.length
+        ? await pool.query<any[]>(`
+            SELECT produto_id, qtd_minima, desconto_percentual
+            FROM regras_desconto_volume
+            WHERE produto_id IN (?)
+            ORDER BY produto_id ASC, qtd_minima ASC
+          `, [idsCarrinho])
+        : [[] as any[]];
+      const regrasPorProdutoCarrinho = agruparPor(regrasCarrinho as any[], (r) => String(r.produto_id));
+
       const formatted = await Promise.all(
         rows.map(async (row) => {
-          const [regras] = await pool.query<any[]>(`
-            SELECT qtd_minima, desconto_percentual
-            FROM regras_desconto_volume
-            WHERE produto_id = ?
-            ORDER BY qtd_minima ASC
-          `, [row.produto_id]);
+          const regras = regrasPorProdutoCarrinho.get(String(row.produto_id)) || [];
 
           return {
             produto: {
