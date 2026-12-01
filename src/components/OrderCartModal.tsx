@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ItemCarrinho, ClienteB2B, PedidoB2B, StatusPedido, UsuarioAutenticado } from '../types';
 import { formatCurrencyBRL, formatDateBR } from '../utils/formatters';
+import { INPUT_CLASS, LABEL_CLASS } from '../utils/formStyles';
 
 interface OrderCartModalProps {
   isOpen: boolean;
@@ -319,7 +320,7 @@ export const OrderCartModal: React.FC<OrderCartModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-stone-50 dark:bg-stone-800/40 p-4 rounded-xl border border-stone-200 dark:border-stone-800 text-xs">
             {/* Condição de Pagamento */}
             <div>
-              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1.5 flex items-center gap-1.5">
+              <label className={`${LABEL_CLASS} mb-1.5 flex items-center gap-1.5`}>
                 <CreditCard className="w-4 h-4 text-blue-600" />
                 Condição de Pagamento Aprovada:
               </label>
@@ -327,7 +328,8 @@ export const OrderCartModal: React.FC<OrderCartModalProps> = ({
                 id="select-cart-pagamento"
                 value={condicaoPagamento}
                 onChange={(e) => setCondicaoPagamento(e.target.value)}
-                className="w-full bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-2 text-stone-800 dark:text-stone-200 focus:outline-hidden"
+                required
+                className={`${INPUT_CLASS} w-full cursor-pointer`}
               >
                 {cliente.condicoes_pagamento_habilitadas.map((cond) => (
                   <option key={cond} value={cond}>
@@ -342,7 +344,7 @@ export const OrderCartModal: React.FC<OrderCartModalProps> = ({
 
             {/* Modalidade de Frete / Transportadora */}
             <div>
-              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1.5 flex items-center gap-1.5">
+              <label className={`${LABEL_CLASS} mb-1.5 flex items-center gap-1.5`}>
                 <Truck className="w-4 h-4 text-blue-600" />
                 Modalidade de Frete & Logística:
               </label>
@@ -350,7 +352,8 @@ export const OrderCartModal: React.FC<OrderCartModalProps> = ({
                 id="select-cart-frete"
                 value={tipoFrete}
                 onChange={(e) => setTipoFrete(e.target.value as any)}
-                className="w-full bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-2 text-stone-800 dark:text-stone-200 focus:outline-hidden mb-2"
+                required
+                className={`${INPUT_CLASS} w-full cursor-pointer mb-2`}
               >
                 <option value="CIF">CIF — Frete Fechado pela Fábrica (Grátis acima de R$ 15k)</option>
                 <option value="FOB_REDESPACHO">FOB Redespacho — Transportadora do Cliente</option>
@@ -363,14 +366,15 @@ export const OrderCartModal: React.FC<OrderCartModalProps> = ({
                   value={transportadora}
                   onChange={(e) => setTransportadora(e.target.value)}
                   placeholder="Nome da transportadora contratada"
-                  className="w-full bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-1.5 text-stone-800 dark:text-stone-200 focus:outline-hidden"
+                  required
+                  className={`${INPUT_CLASS} w-full`}
                 />
               )}
             </div>
 
             {/* Observações do Pedido / Doca / Horários */}
             <div className="md:col-span-2">
-              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+              <label className={`block ${LABEL_CLASS} mb-1`}>
                 Instruções de Faturamento / Entrega (Opcional):
               </label>
               <input
@@ -378,7 +382,7 @@ export const OrderCartModal: React.FC<OrderCartModalProps> = ({
                 value={observacoes}
                 onChange={(e) => setObservacoes(e.target.value)}
                 placeholder="Ex: Entregar na Doca 2 com agendamento prévio. Mencionar OC 84920 na NF-e."
-                className="w-full bg-white dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-1.5 text-stone-800 dark:text-stone-200 focus:outline-hidden"
+                className={`${INPUT_CLASS} w-full`}
               />
             </div>
           </div>

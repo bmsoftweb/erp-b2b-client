@@ -6,7 +6,7 @@ import 'dotenv/config';
  * producao). Sem valor padrao: um segredo embutido no codigo vaza junto com o
  * repositorio e continua no historico do git mesmo depois de removido.
  */
-const VARS_OBRIGATORIAS = ['MYSQL_HOST', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_DATABASE'] as const;
+const VARS_OBRIGATORIAS = ['MYSQL_HOST', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_DATABASE', 'SESSION_SECRET'] as const;
 
 /** Nomes das variaveis ausentes. Vazio quando o ambiente esta completo. */
 export const variaveisAusentes: string[] = VARS_OBRIGATORIAS.filter(
@@ -40,6 +40,9 @@ const dbConfig: mysql.PoolOptions = {
 
 export const pool = mysql.createPool(dbConfig);
 
+// O ERP opera no horário de Brasília: NOW() e CURDATE() precisam vir em UTC-3
+(pool as any).pool.on('connection', (c: any) => c.query("SET time_zone = '-03:00'"));
+
 export async function checkDbHealth() {
   const startTime = Date.now();
   try {
@@ -49,19 +52,14 @@ export async function checkDbHealth() {
     
     // Contagem de registros nas principais tabelas
     const tables = [
-      'empresas',
-      'usuarios',
-      'tabelas_preco',
-      'produtos',
-      'regras_desconto_volume',
-      'grupos_economicos',
-      'clientes',
-      'usuarios_clientes_acesso',
-      'pedidos',
-      'titulos_financeiros',
-      'pedido_itens',
-      'pedido_historico_status',
-      'carrinho_itens',
+      'b2b_usuarios',
+      'b2b_usuarios_clientes',
+      'b2b_produtos',
+      'b2b_descontos_volume',
+      'b2b_pedidos',
+      'b2b_pedido_itens',
+      'b2b_pedido_historico',
+      'b2b_carrinho_itens',
     ];
 
     const counts: Record<string, number> = {};
@@ -81,9 +79,6 @@ export async function checkDbHealth() {
       latencyMs: latency,
       version: verResult[0]?.version || 'MySQL 8.0',
       database: verResult[0]?.db || dbConfig.database,
-      host: dbConfig.host,
-      port: dbConfig.port,
-      user: dbConfig.user,
       tableCounts: counts,
     };
   } catch (err: any) {

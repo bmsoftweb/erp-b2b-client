@@ -4,6 +4,7 @@ import { ClienteB2B, EmpresaTenant, UsuarioAutenticado } from '../types';
 import { cleanCNPJ } from '../utils/formatters';
 import { ThemeMode } from '../utils/theme';
 import { ThemeToggle } from './ThemeToggle';
+import { INPUT_CLASS_LG, LABEL_CLASS } from '../utils/formStyles';
 
 interface LoginViewProps {
   clientes: ClienteB2B[];
@@ -200,7 +201,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               Portal B2B de Suprimentos
             </h1>
             <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-              Acesso exclusivo para compras, cotações e pedidos de indústria
+              Acesso exclusivo para compras, cotações e pedidos
             </p>
           </div>
         </div>
@@ -235,7 +236,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div>
               <label
                 htmlFor="input-login-cnpj"
-                className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5"
+                className={`block ${LABEL_CLASS} mb-1.5`}
               >
                 1. CNPJ da Empresa (clientes.cnpj)
               </label>
@@ -251,7 +252,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   placeholder="00.000.000/0000-00"
                   maxLength={18}
                   autoComplete="username"
-                  className="w-full font-mono text-sm pl-10 pr-3 py-2.5 bg-stone-50 dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700 rounded-xl text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-hidden transition-all"
+                  required
+                  className={`${INPUT_CLASS_LG} w-full font-mono pl-10`}
                 />
               </div>
             </div>
@@ -260,7 +262,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div>
               <label
                 htmlFor="input-login-usuario"
-                className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5"
+                className={`block ${LABEL_CLASS} mb-1.5`}
               >
                 2. Usuário / E-mail (usuarios.email)
               </label>
@@ -278,7 +280,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   }}
                   placeholder="ex: comprador@suaempresa.com.br"
                   autoComplete="email"
-                  className="w-full text-sm pl-10 pr-3 py-2.5 bg-stone-50 dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700 rounded-xl text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-hidden transition-all"
+                  required
+                  className={`${INPUT_CLASS_LG} w-full pl-10`}
                 />
               </div>
             </div>
@@ -288,7 +291,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="input-login-senha"
-                  className="block text-xs font-semibold text-stone-700 dark:text-stone-300"
+                  className={`block ${LABEL_CLASS}`}
                 >
                   3. Senha (usuarios.senha_hash)
                 </label>
@@ -307,7 +310,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   }}
                   placeholder="Digite sua senha (ou deixe em branco se for primeiro acesso)"
                   autoComplete="current-password"
-                  className="w-full text-sm pl-10 pr-10 py-2.5 bg-stone-50 dark:bg-stone-800/80 border border-stone-300 dark:border-stone-700 rounded-xl text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-hidden transition-all"
+                  className={`${INPUT_CLASS_LG} w-full pl-10 pr-10`}
                 />
                 <button
                   type="button"

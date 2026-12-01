@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { precoB2B } from '../lib/precoB2B';
 import {
   FileSpreadsheet,
   Plus,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ProdutoB2B, ClienteB2B } from '../types';
 import { formatCurrencyBRL } from '../utils/formatters';
+import { INPUT_CLASS, LABEL_CLASS } from '../utils/formStyles';
 
 interface QuickOrderProps {
   produtos: ProdutoB2B[];
@@ -47,11 +49,8 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
     erros: string[];
   } | null>(null);
 
-  // Preço com tabela do cliente
-  const getPrecoCliente = (produto: ProdutoB2B) => {
-    const descontoTabela = cliente.desconto_padrao_pct || 0;
-    return produto.preco_base * (1 - descontoTabela / 100);
-  };
+  // Preço unitário do cliente na quantidade: lista de preço + desconto por volume (src/lib/precoB2B.ts)
+  const getPrecoCliente = (produto: ProdutoB2B, quantidade: number) => precoB2B(cliente, produto, quantidade).precoPraticado;
 
   const handleAddSingleItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,7 +171,7 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
   };
 
   const totalDigitado = listaDigitada.reduce((acc, item) => {
-    const preco = getPrecoCliente(item.produto);
+    const preco = getPrecoCliente(item.produto, item.quantidade);
     return acc + preco * item.quantidade;
   }, 0);
 
@@ -215,7 +214,7 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
             <form onSubmit={handleAddSingleItem} className="space-y-4">
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  <label className={`block ${LABEL_CLASS} mb-1`}>
                     Código SKU / EAN:
                   </label>
                   <input
@@ -224,11 +223,12 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
                     value={skuInput}
                     onChange={(e) => setSkuInput(e.target.value)}
                     placeholder="Ex: ROL-SKF-6205-2RS"
-                    className="w-full font-mono text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                    required
+                    className={`${INPUT_CLASS} w-full font-mono`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+                  <label className={`block ${LABEL_CLASS} mb-1`}>
                     Quantidade:
                   </label>
                   <input
@@ -237,7 +237,8 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
                     value={qtdInput}
                     onChange={(e) => setQtdInput(e.target.value)}
                     min="1"
-                    className="w-full font-mono text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 text-center focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                    required
+                    className={`${INPUT_CLASS} w-full font-mono text-center`}
                   />
                 </div>
               </div>
@@ -305,7 +306,7 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
                 onChange={(e) => setCsvText(e.target.value)}
                 rows={5}
                 placeholder="Cole linhas no formato: SKU, QUANTIDADE&#10;Exemplo:&#10;ROL-SKF-6205-2RS, 50&#10;VAL-SOL-PNE-24V, 10"
-                className="w-full font-mono text-xs bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg p-3 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                className={`${INPUT_CLASS} w-full font-mono`}
               />
 
               {csvReport && (
@@ -376,7 +377,7 @@ export const QuickOrder: React.FC<QuickOrderProps> = ({
         {listaDigitada.length > 0 ? (
           <div className="mt-4 divide-y divide-stone-100 dark:divide-stone-800 border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden text-xs">
             {listaDigitada.map(({ produto, quantidade }) => {
-              const preco = getPrecoCliente(produto);
+              const preco = getPrecoCliente(produto, quantidade);
               const subtotal = preco * quantidade;
 
               return (

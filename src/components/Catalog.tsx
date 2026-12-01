@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { precoB2B } from '../lib/precoB2B';
 import {
   Search,
   LayoutGrid,
@@ -22,6 +23,7 @@ import { ProdutoB2B, ClienteB2B, ItemCarrinho } from '../types';
 import { formatCurrencyBRL } from '../utils/formatters';
 import { normalizeProductImage, countValidPhotos } from '../utils/productImages';
 import { ProductGalleryModal } from './ProductGalleryModal';
+import { INPUT_CLASS } from '../utils/formStyles';
 
 interface CatalogProps {
   produtos: ProdutoB2B[];
@@ -57,29 +59,10 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
     return ['todas', ...Array.from(set)];
   }, [produtos]);
 
-  // Preço calculado considerando a tabela do cliente
-  const getPrecoCliente = (produto: ProdutoB2B) => {
-    const descontoTabela = cliente.desconto_padrao_pct || 0;
-    return produto.preco_base * (1 - descontoTabela / 100);
-  };
-
-  // Calcular desconto por volume dado uma quantidade
-  const getDescontoVolume = (produto: ProdutoB2B, qtd: number) => {
-    let maiorDesconto = 0;
-    for (const regra of produto.regras_volume) {
-      if (qtd >= regra.qtd_minima && regra.desconto_percentual > maiorDesconto) {
-        maiorDesconto = regra.desconto_percentual;
-      }
-    }
-    return maiorDesconto;
-  };
-
-  // Preço final unitário com volume
-  const getPrecoFinalUnitario = (produto: ProdutoB2B, qtd: number) => {
-    const precoTabela = getPrecoCliente(produto);
-    const descVol = getDescontoVolume(produto, qtd);
-    return precoTabela * (1 - descVol / 100);
-  };
+  // Preço do cliente: lista de preço do erp-estoque (pode depender da quantidade) + desconto por volume (src/lib/precoB2B.ts)
+  const getPrecoCliente = (produto: ProdutoB2B, qtd = 1) => precoB2B(cliente, produto, qtd).precoTabela;
+  const getDescontoVolume = (produto: ProdutoB2B, qtd: number) => precoB2B(cliente, produto, qtd).desconto;
+  const getPrecoFinalUnitario = (produto: ProdutoB2B, qtd: number) => precoB2B(cliente, produto, qtd).precoPraticado;
 
   // Filtros aplicados
   const produtosFiltrados = useMemo(() => {
@@ -139,10 +122,11 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
               CNPJ: {cliente.cnpj}
             </span>
           </div>
-          <h2 className="text-lg font-bold mt-1">{cliente.tabela_nome}</h2>
+          <h2 className="text-lg font-bold mt-1">
+            {cliente.listas_preco.length ? cliente.listas_preco.map((l) => l.nome).join(' • ') : 'Preço de tabela'}
+          </h2>
           <p className="text-xs text-blue-200 mt-0.5">
-            Preços com aplicação direta do desconto contratual de{' '}
-            <strong className="text-white">{cliente.desconto_padrao_pct}%</strong> + bonificação progressiva por escala de volume.
+            Preços pela lista de preço do seu cadastro + bonificação progressiva por escala de volume.
           </p>
         </div>
 
@@ -170,7 +154,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por SKU, EAN (Código de Barras), Descrição ou Aplicação..."
-              className="w-full text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl pl-10 pr-4 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              className={`${INPUT_CLASS} w-full pl-10 pr-4`}
             />
           </div>
 
@@ -213,7 +197,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
               id="select-categoria"
               value={selectedCategoria}
               onChange={(e) => setSelectedCategoria(e.target.value)}
-              className="bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-2.5 py-1 text-stone-800 dark:text-stone-200 focus:outline-hidden"
+              className={`${INPUT_CLASS} cursor-pointer`}
             >
               {categorias.map((cat) => (
                 <option key={cat} value={cat}>
@@ -229,7 +213,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
               id="select-disponibilidade"
               value={selectedEstoque}
               onChange={(e) => setSelectedEstoque(e.target.value)}
-              className="bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg px-2.5 py-1 text-stone-800 dark:text-stone-200 focus:outline-hidden"
+              className={`${INPUT_CLASS} cursor-pointer`}
             >
               <option value="todos">Todos os Estoques</option>
               <option value="pronta_entrega">Pronta Entrega</option>
@@ -265,7 +249,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {produtosFiltrados.map((prod) => {
                   const currentQty = quantities[prod.id] || prod.multiplo_venda || 1;
-                  const precoTab = getPrecoCliente(prod);
+                  const precoTab = getPrecoCliente(prod, currentQty);
                   const descVol = getDescontoVolume(prod, currentQty);
                   const precoLiq = getPrecoFinalUnitario(prod, currentQty);
                   const isAdded = addedFeedback === prod.id;
@@ -379,7 +363,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
 
                       {/* Preço de Tabela */}
                       <td className="py-3 px-4 align-middle">
-                        {cliente.desconto_padrao_pct > 0 && (
+                        {precoTab < prod.preco_base && (
                           <span className="text-[10px] text-stone-400 line-through block">
                             {formatCurrencyBRL(prod.preco_base)}
                           </span>
@@ -427,7 +411,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
                               handleDirectInput(prod.id, e.target.value, prod.multiplo_venda)
                             }
                             step={prod.multiplo_venda}
-                            className="w-14 text-center font-bold font-mono text-xs bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded py-1 text-stone-900 dark:text-stone-100 focus:outline-hidden"
+                            className="w-14 bg-stone-50 dark:bg-stone-800/80 py-1 text-center font-bold font-mono text-xs text-stone-800 dark:text-stone-100 transition-all"
                           />
                           <button
                             onClick={() => handleQtyChange(prod.id, 1, prod.multiplo_venda)}
@@ -485,7 +469,7 @@ export const Catalog: React.FC<CatalogProps> = ({ produtos, cliente, onAddToCart
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {produtosFiltrados.map((prod) => {
             const currentQty = quantities[prod.id] || prod.multiplo_venda || 1;
-            const precoTab = getPrecoCliente(prod);
+            const precoTab = getPrecoCliente(prod, currentQty);
             const descVol = getDescontoVolume(prod, currentQty);
             const precoLiq = getPrecoFinalUnitario(prod, currentQty);
             const isAdded = addedFeedback === prod.id;

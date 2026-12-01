@@ -1,3 +1,6 @@
+import type { ListaPreco } from './lib/precos';
+import type { ContextoCliente } from './lib/precoB2B';
+
 export type StatusPedido =
   | 'aberto'
   | 'fechado'
@@ -42,9 +45,9 @@ export interface ClienteB2B {
   ativo?: boolean | number;
   limite_credito_total: number;
   limite_credito_utilizado: number;
-  tabela_preco_id: string;
-  tabela_nome: string;
-  desconto_padrao_pct: number;
+  /** Listas de preço do erp-estoque que valem para o cliente, e o contexto dele (src/lib/precoB2B.ts) */
+  listas_preco: ListaPreco[];
+  contexto_preco: ContextoCliente;
   condicoes_pagamento_habilitadas: string[];
   titulos_vencidos_count: number;
   titulos_vencidos_total: number;
@@ -68,6 +71,8 @@ export interface ProdutoB2B {
   estoque_disponivel: number;
   estoque_minimo: number;
   preco_base: number;
+  categoria_id?: number | null;
+  marca_id?: number | null;
   imagem_url: string;
   foto1?: string | null;
   foto2?: string | null;

@@ -26,6 +26,7 @@ import {
   canClientCancel,
   getAvailableTransitions,
 } from '../utils/formatters';
+import { INPUT_CLASS, LABEL_CLASS } from '../utils/formStyles';
 
 interface OrdersListProps {
   pedidos: PedidoB2B[];
@@ -152,7 +153,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por Número de Pedido, Chave NF-e ou Código de Rastreio..."
-              className="w-full text-sm bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-xl pl-10 pr-4 py-2 text-stone-900 dark:text-stone-100 focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              className={`${INPUT_CLASS} w-full pl-10 pr-4`}
             />
           </div>
 
@@ -298,16 +299,6 @@ export const OrdersList: React.FC<OrdersListProps> = ({
                     </span>
                   )}
 
-                  {/* Cancelamento Loja (Justificativa Obrigatória) */}
-                  {!['entregue', 'cancelado_cliente', 'cancelado_loja'].includes(pedido.status) && (
-                    <button
-                      onClick={() => handleOpenCancelModal(pedido, 'loja')}
-                      className="text-xs text-stone-600 hover:text-stone-900 dark:text-stone-400 border border-stone-300 dark:border-stone-700 px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Ban className="w-3.5 h-3.5 text-stone-500" />
-                      Cancelar pela Indústria (Justificativa Obrigatória)
-                    </button>
-                  )}
                 </div>
 
                 {/* Ações de Avanço da Máquina de Estados (Simulação Operacional da Fábrica) */}
@@ -329,48 +320,6 @@ export const OrdersList: React.FC<OrdersListProps> = ({
                     >
                       <Send className="w-3.5 h-3.5" />
                       Transmitir Pedido (Aberto ➔ Fechado)
-                    </button>
-                  )}
-
-                  {/* fechado ou bloqueado -> faturado */}
-                  {(pedido.status === 'fechado' || pedido.status === 'bloqueado') && (
-                    <button
-                      onClick={() =>
-                        onUpdateStatus(
-                          pedido.id,
-                          'faturado',
-                          'financeiro',
-                          'Financeiro / SEFAZ Fábrica',
-                          'Aprovação comercial e limite de crédito validado',
-                          `Chave NF-e: 3526094512398700014455001000${Math.floor(
-                            100000 + Math.random() * 900000
-                          )}1000`
-                        )
-                      }
-                      className="text-xs bg-purple-700 hover:bg-purple-800 text-white font-bold px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Simular Faturamento (Emitir NF-e)
-                    </button>
-                  )}
-
-                  {/* faturado -> enviado */}
-                  {pedido.status === 'faturado' && (
-                    <button
-                      onClick={() =>
-                        onUpdateStatus(
-                          pedido.id,
-                          'enviado',
-                          'logistica',
-                          'Expedição Industrial',
-                          'Mercadoria coletada pela transportadora',
-                          `Rastreio: BR-${Math.floor(1000000 + Math.random() * 9000000)}-EXP`
-                        )
-                      }
-                      className="text-xs bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Truck className="w-3.5 h-3.5" />
-                      Simular Despacho (Faturado ➔ Enviado)
                     </button>
                   )}
 
@@ -534,19 +483,20 @@ export const OrdersList: React.FC<OrdersListProps> = ({
             </p>
 
             <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1">
+              <label className={`block ${LABEL_CLASS} mb-1`}>
                 {cancelModal.tipo === 'loja' ? 'Justificativa Obrigatória:' : 'Motivo do Cancelamento (Opcional):'}
               </label>
               <textarea
                 value={justificativaTexto}
                 onChange={(e) => setJustificativaTexto(e.target.value)}
                 rows={3}
+                required={cancelModal.tipo === 'loja'}
                 placeholder={
                   cancelModal.tipo === 'loja'
                     ? 'Ex: Reprovação definitiva de crédito / Item descontinuado pelo fabricante...'
                     : 'Ex: Alteração na ordem de compra da matriz...'
                 }
-                className="w-full text-xs bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 rounded-lg p-2.5 text-stone-900 dark:text-stone-100 focus:outline-hidden"
+                className={`${INPUT_CLASS} w-full`}
               />
               {justificativaErro && (
                 <span className="text-xs text-rose-600 font-semibold mt-1 block">

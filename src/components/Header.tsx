@@ -12,7 +12,6 @@ import {
 import { EmpresaTenant, ClienteB2B, UsuarioAutenticado } from '../types';
 import { formatCNPJ, formatCurrencyBRL } from '../utils/formatters';
 import { ThemeMode } from '../utils/theme';
-import { ThemeToggle } from './ThemeToggle';
 
 interface HeaderProps {
   activeTab: string;
@@ -32,19 +31,19 @@ interface HeaderProps {
 
 const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
   dashboard: {
-    title: 'Dashboard B2B',
+    title: 'Painel',
     subtitle: 'Visão geral financeira, curva de compras e limites de crédito',
   },
   catalogo: {
-    title: 'Catálogo de Produtos & Preços',
+    title: 'Catálogo de produtos',
     subtitle: 'Consulte estoque disponível e tabela diferenciada de preços',
   },
   digitacao: {
-    title: 'Digitação Rápida de Pedidos',
+    title: 'Digitação rápida',
     subtitle: 'Entrada expressa em lote por SKU ou importação de planilha CSV',
   },
   pedidos: {
-    title: 'Gestão de Pedidos & Rastreio',
+    title: 'Pedidos e rastreio',
     subtitle: 'Acompanhe a esteira de faturamento, NF-e e status logístico',
   },
 };
@@ -60,8 +59,6 @@ export const Header: React.FC<HeaderProps> = ({
   openCart,
   onOpenMobileSidebar,
   isTenantLocked = false,
-  theme = 'light',
-  onToggleTheme,
 }) => {
   const limiteDisponivel = Math.max(
     0,
@@ -78,8 +75,8 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-20 bg-white dark:bg-stone-900 border-b border-stone-200 dark:border-stone-800 shadow-xs">
-      <div className="px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3">
+    <header className="h-[var(--altura-topo)] shrink-0 z-20 bg-white dark:bg-stone-900 border-b border-stone-200 dark:border-stone-800">
+      <div className="h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
         {/* Left Side: Mobile Menu Button & Page Title / Breadcrumb */}
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -92,19 +89,14 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider hidden sm:inline-flex items-center gap-1">
+            <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 leading-tight truncate">
+              <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider mr-2 hidden sm:inline-flex items-center gap-1">
                 {isTenantLocked && <Lock className="w-3 h-3 text-blue-500" />}
-                {empresaAtiva.nome_fantasia}
+                {empresaAtiva.nome_fantasia} •
               </span>
-              <span className="text-stone-300 dark:text-stone-700 hidden sm:inline">•</span>
-              <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 leading-tight truncate">
-                {currentTabInfo.title}
-              </h2>
-            </div>
-            <p className="text-xs text-stone-500 dark:text-stone-400 hidden sm:block truncate mt-0.5">
-              {currentTabInfo.subtitle}
-            </p>
+              {currentTabInfo.title}
+            </h2>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate hidden sm:block">{currentTabInfo.subtitle}</p>
           </div>
         </div>
 
@@ -157,15 +149,6 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
           </div>
-
-          {/* Seletor de Modo Claro / Escuro */}
-          {onToggleTheme && (
-            <ThemeToggle
-              theme={theme}
-              onToggle={onToggleTheme}
-              variant="header"
-            />
-          )}
 
           {/* Carrinho B2B CTA Button */}
           <button

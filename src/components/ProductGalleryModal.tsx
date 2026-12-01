@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { precoB2B } from '../lib/precoB2B';
 import {
   X,
   ChevronLeft,
@@ -75,14 +76,8 @@ export const ProductGalleryModal: React.FC<ProductGalleryModalProps> = ({
   const photosCount = slots.filter((s) => s.hasPhoto).length;
 
   // Cálculos comerciais
-  const precoTabela = produto.preco_base * (1 - (cliente.desconto_padrao_pct || 0) / 100);
-  let maiorDescVol = 0;
-  for (const r of produto.regras_volume) {
-    if (quantity >= r.qtd_minima && r.desconto_percentual > maiorDescVol) {
-      maiorDescVol = r.desconto_percentual;
-    }
-  }
-  const precoLiquido = precoTabela * (1 - maiorDescVol / 100);
+  // Lista de preço do erp-estoque + desconto por volume (src/lib/precoB2B.ts)
+  const { precoTabela, desconto: maiorDescVol, precoPraticado: precoLiquido } = precoB2B(cliente, produto, quantity);
   const totalItem = precoLiquido * quantity;
 
   const handlePrev = () => {
@@ -333,7 +328,7 @@ export const ProductGalleryModal: React.FC<ProductGalleryModalProps> = ({
                 <div className="space-y-1.5 text-xs">
                   {produto.regras_volume.map((r) => {
                     const descAplicado = quantity >= r.qtd_minima;
-                    const precoCalculado = precoTabela * (1 - r.desconto_percentual / 100);
+                    const precoCalculado = precoB2B(cliente, produto, r.qtd_minima).precoPraticado;
                     return (
                       <div
                         key={r.qtd_minima}
@@ -406,7 +401,7 @@ export const ProductGalleryModal: React.FC<ProductGalleryModalProps> = ({
                       if (!isNaN(v) && v >= mult) setQuantity(v);
                     }}
                     step={produto.multiplo_venda || 1}
-                    className="w-14 text-center font-bold font-mono text-xs bg-transparent text-stone-900 dark:text-white focus:outline-hidden"
+                    className="w-14 bg-transparent py-1 text-center font-bold font-mono text-xs text-stone-900 dark:text-white transition-all"
                   />
                   <button
                     onClick={() => handleQtyChange(1)}

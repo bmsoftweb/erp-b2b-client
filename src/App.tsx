@@ -3,9 +3,6 @@ import {
   EMPRESAS_MOCK,
   CLIENTES_MOCK,
   USUARIO_PADRAO,
-  PRODUTOS_MOCK,
-  PEDIDOS_INICIAIS_MOCK,
-  TITULOS_FINANCEIROS_MOCK,
   CURVA_ABC_MOCK,
 } from './data/mockData';
 import {
@@ -16,14 +13,10 @@ import {
   PedidoB2B,
   ItemCarrinho,
   StatusPedido,
-  PedidoItemHistorico,
-  DbConnectionStatus,
+  TituloFinanceiro,
 } from './types';
 import {
-  fetchDbStatus,
-  seedDatabase,
   fetchEmpresas,
-  fetchEmpresaByIdentifier,
   fetchClientes,
   fetchProdutos,
   fetchPedidos,
@@ -32,6 +25,8 @@ import {
   fetchCarrinho,
   saveCarrinho,
   clearCarrinho,
+  fetchTitulos,
+  sair,
 } from './services/api';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -42,6 +37,7 @@ import { OrdersList } from './components/OrdersList';
 import { OrderCartModal } from './components/OrderCartModal';
 import { LoginView } from './components/LoginView';
 import { formatCurrencyBRL } from './utils/formatters';
+import { precoB2B } from './lib/precoB2B';
 import { ThemeMode, getInitialTheme, applyTheme } from './utils/theme';
 
 export default function App() {
@@ -109,8 +105,9 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Business Data State
-  const [produtos, setProdutos] = useState<ProdutoB2B[]>(PRODUTOS_MOCK);
-  const [pedidos, setPedidos] = useState<PedidoB2B[]>(PEDIDOS_INICIAIS_MOCK);
+  const [produtos, setProdutos] = useState<ProdutoB2B[]>([]);
+  const [pedidos, setPedidos] = useState<PedidoB2B[]>([]);
+  const [titulos, setTitulos] = useState<TituloFinanceiro[]>([]);
   const [cartItems, setCartItems] = useState<ItemCarrinho[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
@@ -155,7 +152,8 @@ export default function App() {
         const dbItems = await fetchCarrinho(usuario.id, clienteAtivo.id);
         if (isMounted) {
           if (Array.isArray(dbItems) && dbItems.length > 0) {
-            setCartItems(dbItems);
+            // Preço de hoje: a lista de preço pode ter mudado desde que o item foi guardado
+            setCartItems(dbItems.map((it) => itemCarrinho(it.produto, it.quantidade)));
             try {
               localStorage.setItem(storageKey, JSON.stringify(dbItems));
             } catch {}
@@ -199,91 +197,68 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [cartItems, usuario?.id, clienteAtivo?.id, empresaAtiva?.id, isCartLoaded]);
 
-  // Carregar Dados da API silenciosamente em segundo plano
+  // Dados da sessão no servidor (empresa, clientes liberados, catálogo, pedidos e títulos)
   const loadRealData = useCallback(async () => {
-    try {
-      const [empresasDb, clientesDb, produtosDb, pedidosDb] = await Promise.all([
-        fetchEmpresas().catch(() => []),
-        fetchClientes().catch(() => []),
-        fetchProdutos().catch(() => []),
-        fetchPedidos().catch(() => []),
-      ]);
-
-      if (empresasDb.length > 0) {
-        setEmpresas(empresasDb);
-        setEmpresaAtivaState((curr) => empresasDb.find((e) => e.id === curr.id) || empresasDb[0]);
-      }
-      if (clientesDb.length > 0) {
-        setClientes(clientesDb);
-        setClienteAtivo((curr) => clientesDb.find((c) => c.id === curr.id) || clientesDb[0]);
-      }
-      if (produtosDb.length > 0) {
-        setProdutos(produtosDb);
-      }
-      if (pedidosDb.length > 0) {
-        setPedidos(pedidosDb);
-      }
-    } catch {
-      // Fallback silencioso para dados em memória
+    const [empresasDb, clientesDb, produtosDb, pedidosDb, titulosDb] = await Promise.all([
+      fetchEmpresas().catch(() => []),
+      fetchClientes().catch(() => []),
+      fetchProdutos().catch(() => []),
+      fetchPedidos().catch(() => []),
+      fetchTitulos().catch(() => []),
+    ]);
+    if (empresasDb.length > 0) {
+      setEmpresas(empresasDb);
+      setEmpresaAtivaState(empresasDb[0]);
     }
+    if (clientesDb.length > 0) {
+      setClientes(clientesDb);
+      setClienteAtivo((curr) => clientesDb.find((c) => c.id === curr.id) || clientesDb[0]);
+    }
+    setProdutos(produtosDb);
+    setPedidos(pedidosDb);
+    setTitulos(titulosDb);
   }, []);
 
-  // Inicialização na montagem
+  // Carrega ao entrar (e ao reabrir com a sessão ainda válida)
   useEffect(() => {
-    loadRealData();
-  }, [loadRealData]);
+    if (usuario) loadRealData();
+  }, [usuario?.id, loadRealData]);
 
-  // Funções de Cálculo de Desconto de Volume
-  const getPrecoCliente = (produto: ProdutoB2B, cli: ClienteB2B) => {
-    const descontoTabela = cli.desconto_padrao_pct || 0;
-    return produto.preco_base * (1 - descontoTabela / 100);
+  const handleLogout = () => {
+    sair();
+    setUsuario(null);
+    setCartItems([]);
+    try {
+      localStorage.removeItem('b2b_session_user');
+      localStorage.removeItem('b2b_session_client');
+      localStorage.removeItem('b2b_session_empresa');
+    } catch {}
+    showToast('Sessão encerrada com sucesso.');
   };
 
-  const getDescontoVolume = (produto: ProdutoB2B, qtd: number) => {
-    let maiorDesconto = 0;
-    for (const regra of produto.regras_volume) {
-      if (qtd >= regra.qtd_minima && regra.desconto_percentual > maiorDesconto) {
-        maiorDesconto = regra.desconto_percentual;
-      }
-    }
-    return maiorDesconto;
+  // Preço do item: lista de preço do erp-estoque (pode depender da quantidade) + desconto por volume; o servidor recalcula ao fechar
+  const itemCarrinho = (produto: ProdutoB2B, quantidade: number): ItemCarrinho => {
+    const p = precoB2B(clienteAtivo, produto, quantidade);
+    return {
+      produto,
+      quantidade,
+      preco_unitario_tabela: p.precoTabela,
+      desconto_volume_pct: p.desconto,
+      preco_unitario_liquido: p.precoPraticado,
+      subtotal: p.precoPraticado * quantidade,
+    };
   };
 
   // Gerenciamento do Carrinho
   const handleAddToCart = (produto: ProdutoB2B, quantidade: number) => {
-    const precoTabela = getPrecoCliente(produto, clienteAtivo);
-    const descVol = getDescontoVolume(produto, quantidade);
-    const precoLiquido = precoTabela * (1 - descVol / 100);
-
     setCartItems((prev) => {
       const idx = prev.findIndex((it) => it.produto.id === produto.id);
       if (idx >= 0) {
-        const novaQtd = prev[idx].quantidade + quantidade;
-        const novoDescVol = getDescontoVolume(produto, novaQtd);
-        const novoPrecoLiq = precoTabela * (1 - novoDescVol / 100);
-
         const updated = [...prev];
-        updated[idx] = {
-          ...updated[idx],
-          quantidade: novaQtd,
-          desconto_volume_pct: novoDescVol,
-          preco_unitario_liquido: novoPrecoLiq,
-          subtotal: novoPrecoLiq * novaQtd,
-        };
+        updated[idx] = itemCarrinho(produto, prev[idx].quantidade + quantidade);
         return updated;
       }
-
-      return [
-        ...prev,
-        {
-          produto,
-          quantidade,
-          preco_unitario_tabela: precoTabela,
-          desconto_volume_pct: descVol,
-          preco_unitario_liquido: precoLiquido,
-          subtotal: precoLiquido * quantidade,
-        },
-      ];
+      return [...prev, itemCarrinho(produto, quantidade)];
     });
 
     showToast(`${quantidade}x ${produto.sku} adicionado ao carrinho.`);
@@ -302,17 +277,7 @@ export default function App() {
         .map((it) => {
           if (it.produto.id !== produtoId) return it;
           if (novaQtd <= 0) return null;
-
-          const descVol = getDescontoVolume(it.produto, novaQtd);
-          const precoLiq = it.preco_unitario_tabela * (1 - descVol / 100);
-
-          return {
-            ...it,
-            quantidade: novaQtd,
-            desconto_volume_pct: descVol,
-            preco_unitario_liquido: precoLiq,
-            subtotal: precoLiq * novaQtd,
-          };
+          return itemCarrinho(it.produto, novaQtd);
         })
         .filter(Boolean) as ItemCarrinho[]
     );
@@ -345,134 +310,33 @@ export default function App() {
     showToast('Itens do último pedido carregados no carrinho com sucesso!');
   };
 
-  // Finalização do Pedido (Emissão)
+  // Finalização do Pedido (Emissão): preços, frete e crédito são recalculados no servidor
   const handleFinalizarPedido = async (
     dadosPedido: Omit<PedidoB2B, 'id' | 'numero_pedido' | 'data_emissao' | 'historico_status'>,
     statusInicial: StatusPedido
   ) => {
     try {
-      const payload = {
-        empresa_id: empresaAtiva.id,
+      const res = await createPedido({
         cliente_id: clienteAtivo.id,
+        status: statusInicial === 'aberto' ? 'aberto' : 'fechado',
         condicao_pagamento: dadosPedido.condicao_pagamento,
         tipo_frete: dadosPedido.tipo_frete,
         transportadora_nome: dadosPedido.transportadora_nome,
-        valor_produtos: dadosPedido.valor_produtos,
-        valor_frete: dadosPedido.valor_frete,
-        valor_descontos: dadosPedido.valor_descontos,
-        valor_total: dadosPedido.valor_total,
         observacoes: dadosPedido.observacoes,
-        itens: dadosPedido.itens,
-        autor_nome: usuario?.nome || 'Comprador B2B',
-      };
-
-      const res = await createPedido(payload);
-      if (res.success) {
-        showToast(`Pedido ${res.numero_pedido} emitido com sucesso!`);
-        const [peds, clis] = await Promise.all([
-          fetchPedidos(empresaAtiva.id).catch(() => []),
-          fetchClientes(empresaAtiva.id).catch(() => []),
-        ]);
-        if (peds.length) setPedidos(peds);
-        if (clis.length) {
-          setClientes(clis);
-          const updatedCli = clis.find((c) => c.id === clienteAtivo.id);
-          if (updatedCli) setClienteAtivo(updatedCli);
-        }
-        if (usuario) {
-          clearCarrinho(usuario.id, clienteAtivo.id).catch(() => {});
-          try {
-            localStorage.removeItem(`b2b_cart_u${usuario.id}_c${clienteAtivo.id}`);
-          } catch {}
-        }
-        setCartItems([]);
-        setActiveTab('pedidos');
-        return;
-      }
-    } catch (err: any) {
-      console.warn('Falha na emissão:', err);
-      showToast(`Pedido registrado (${err.message})`);
-    }
-
-    // Fallback local
-    const numeroSeq = Math.floor(9870 + Math.random() * 100);
-    const numeroFormatado = `PED-2026-${numeroSeq}`;
-
-    const agora = new Date().toISOString();
-
-    const historicoInicial: PedidoItemHistorico[] = [
-      {
-        id: `hist_${Date.now()}_1`,
-        pedido_id: `ped_${Date.now()}`,
-        status_anterior: null,
-        status_novo: 'aberto',
-        data_hora: agora,
-        autor_nome: usuario?.nome || 'Comprador B2B',
-        autor_tipo: 'cliente',
-        detalhes: 'Digitação do pedido no portal B2B',
-      },
-    ];
-
-    if (statusInicial !== 'aberto') {
-      historicoInicial.push({
-        id: `hist_${Date.now()}_2`,
-        pedido_id: `ped_${Date.now()}`,
-        status_anterior: 'aberto',
-        status_novo: statusInicial,
-        data_hora: new Date(Date.now() + 1000).toISOString(),
-        autor_nome: statusInicial === 'bloqueado' ? 'Motor de Risco Financeiro' : usuario?.nome || 'Comprador B2B',
-        autor_tipo: statusInicial === 'bloqueado' ? 'financeiro' : 'cliente',
-        motivo_justificativa:
-          statusInicial === 'bloqueado'
-            ? 'Bloqueio preventivo: Valor excede limite de crédito ou há títulos vencidos.'
-            : undefined,
-        detalhes:
-          statusInicial === 'bloqueado'
-            ? 'Aguardando liberação da mesa de crédito'
-            : 'Transmitido pelo cliente para faturamento',
+        itens: dadosPedido.itens.map((it) => ({ produto_id: it.produto_id, quantidade: it.quantidade })),
       });
+      showToast(`Pedido ${res.numero_pedido} emitido com status "${String((res as any).status || statusInicial).toUpperCase()}".`);
+      setCartItems([]);
+      if (usuario) {
+        try {
+          localStorage.removeItem(`b2b_cart_u${usuario.id}_c${clienteAtivo.id}`);
+        } catch {}
+      }
+      await loadRealData();
+      setActiveTab('pedidos');
+    } catch (err: any) {
+      showToast(`Pedido não emitido: ${err.message}`);
     }
-
-    const novoPedidoCompleto: PedidoB2B = {
-      ...dadosPedido,
-      id: `ped_${Date.now()}`,
-      numero_pedido: numeroFormatado,
-      data_emissao: agora,
-      historico_status: historicoInicial,
-    };
-
-    // Adiciona ao topo dos pedidos
-    setPedidos((prev) => [novoPedidoCompleto, ...prev]);
-
-    // Atualiza o limite de crédito utilizado pelo cliente
-    setClientes((prev) =>
-      prev.map((c) =>
-        c.id === clienteAtivo.id
-          ? {
-              ...c,
-              limite_credito_utilizado: c.limite_credito_utilizado + dadosPedido.valor_total,
-            }
-          : c
-      )
-    );
-
-    setClienteAtivo((prev) => ({
-      ...prev,
-      limite_credito_utilizado: prev.limite_credito_utilizado + dadosPedido.valor_total,
-    }));
-
-    // Limpa carrinho
-    if (usuario) {
-      clearCarrinho(usuario.id, clienteAtivo.id).catch(() => {});
-      try {
-        localStorage.removeItem(`b2b_cart_u${usuario.id}_c${clienteAtivo.id}`);
-      } catch {}
-    }
-    setCartItems([]);
-
-    // Direciona para a aba de pedidos
-    setActiveTab('pedidos');
-    showToast(`Pedido ${numeroFormatado} emitido com status "${statusInicial.toUpperCase()}".`);
   };
 
   // Atualização de Status da Máquina de Estados
@@ -485,97 +349,17 @@ export default function App() {
     detalhes?: string
   ) => {
     try {
-      const chaveNfe = novoStatus === 'faturado' ? `3526094512398700014455001000${Math.floor(100000 + Math.random() * 900000)}1000` : undefined;
-      const rastreio = novoStatus === 'enviado' ? `BP-${Math.floor(1000000 + Math.random() * 9000000)}-SP` : undefined;
-
       const res = await updatePedidoStatus(pedidoId, {
         status_novo: novoStatus,
         autor_tipo: autorTipo,
         autor_nome: autorNome,
         motivo_justificativa: motivoJustificativa,
-        chave_nfe: chaveNfe,
-        codigo_rastreio: rastreio,
       });
-
-      if (res.success) {
-        showToast(`Status atualizado para "${novoStatus.toUpperCase()}".`);
-        const peds = await fetchPedidos(empresaAtiva.id);
-        if (peds.length) setPedidos(peds);
-        return;
-      }
+      showToast(`Status atualizado para "${res.status_novo.toUpperCase()}".`);
+      await loadRealData();
     } catch (err: any) {
-      console.warn('Falha na atualização:', err);
-      showToast(`Aviso: Atualizado localmente (${err.message})`);
+      showToast(`Status não alterado: ${err.message}`);
     }
-
-    // Fallback local
-    setPedidos((prev) =>
-      prev.map((ped) => {
-        if (ped.id !== pedidoId) return ped;
-
-        const novoHist: PedidoItemHistorico = {
-          id: `hist_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-          pedido_id: ped.id,
-          status_anterior: ped.status,
-          status_novo: novoStatus,
-          data_hora: new Date().toISOString(),
-          autor_nome: autorNome,
-          autor_tipo: autorTipo,
-          motivo_justificativa: motivoJustificativa,
-          detalhes: detalhes,
-        };
-
-        let chaveNfe = ped.chave_nfe;
-        let rastreio = ped.codigo_rastreio;
-
-        if (novoStatus === 'faturado' && !chaveNfe) {
-          chaveNfe = `3526094512398700014455001000${Math.floor(100000 + Math.random() * 900000)}1000`;
-        }
-
-        if (novoStatus === 'enviado' && !rastreio) {
-          rastreio = `BP-${Math.floor(1000000 + Math.random() * 9000000)}-SP`;
-        }
-
-        return {
-          ...ped,
-          status: novoStatus,
-          chave_nfe: chaveNfe,
-          codigo_rastreio: rastreio,
-          historico_status: [...ped.historico_status, novoHist],
-        };
-      })
-    );
-
-    // Se cancelou, restaura limite de crédito
-    if (novoStatus === 'cancelado_cliente' || novoStatus === 'cancelado_loja') {
-      const pedidoCancelado = pedidos.find((p) => p.id === pedidoId);
-      if (pedidoCancelado) {
-        setClientes((prev) =>
-          prev.map((c) =>
-            c.id === pedidoCancelado.cliente_id
-              ? {
-                  ...c,
-                  limite_credito_utilizado: Math.max(
-                    0,
-                    c.limite_credito_utilizado - pedidoCancelado.valor_total
-                  ),
-                }
-              : c
-          )
-        );
-        if (clienteAtivo.id === pedidoCancelado.cliente_id) {
-          setClienteAtivo((prev) => ({
-            ...prev,
-            limite_credito_utilizado: Math.max(
-              0,
-              prev.limite_credito_utilizado - pedidoCancelado.valor_total
-            ),
-          }));
-        }
-      }
-    }
-
-    showToast(`Status do pedido atualizado para "${novoStatus.toUpperCase()}".`);
   };
 
   const cartTotal = cartItems.reduce((acc, it) => acc + it.subtotal, 0);
@@ -614,7 +398,7 @@ export default function App() {
 
   // 2. Tela Principal do Usuário Final B2B
   return (
-    <div className="min-h-screen bg-stone-100/70 dark:bg-stone-950 text-stone-900 dark:text-stone-100 flex font-sans antialiased selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-stone-100/70 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans antialiased selection:bg-blue-600 selection:text-white">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-5 right-5 z-50 bg-stone-900 text-white text-xs font-semibold py-3 px-4 rounded-xl shadow-2xl border border-stone-800 flex items-center gap-2.5 animate-bounce">
@@ -636,16 +420,7 @@ export default function App() {
         )}
         setClienteAtivo={setClienteAtivo}
         usuario={usuario}
-        onLogout={() => {
-          setUsuario(null);
-          setCartItems([]);
-          try {
-            localStorage.removeItem('b2b_session_user');
-            localStorage.removeItem('b2b_session_client');
-            localStorage.removeItem('b2b_session_empresa');
-          } catch {}
-          showToast('Sessão encerrada com sucesso.');
-        }}
+        onLogout={handleLogout}
         cartItemCount={cartItems.length}
         cartTotal={cartTotal}
         openCart={() => setIsCartOpen(true)}
@@ -657,8 +432,8 @@ export default function App() {
         onToggleTheme={handleToggleTheme}
       />
 
-      {/* Área Principal de Conteúdo */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+      {/* Área de trabalho (como no erp-compras): cabeçalho e rodapé fixos, só o conteúdo rola */}
+      <div className="lg:ml-[var(--larg-menu)] h-screen flex flex-col min-w-0 overflow-hidden transition-[margin] duration-200">
         {/* Barra Superior / Top Navbar */}
         <Header
           activeTab={activeTab}
@@ -666,34 +441,20 @@ export default function App() {
           empresaAtiva={empresaAtiva}
           clienteAtivo={clienteAtivo}
           usuario={usuario}
-          onLogout={() => {
-            setUsuario(null);
-            setCartItems([]);
-            try {
-              localStorage.removeItem('b2b_session_user');
-              localStorage.removeItem('b2b_session_client');
-              localStorage.removeItem('b2b_session_empresa');
-            } catch {}
-            showToast('Sessão encerrada com sucesso.');
-          }}
+          onLogout={handleLogout}
           cartItemCount={cartItems.length}
           cartTotal={cartTotal}
           openCart={() => setIsCartOpen(true)}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           isTenantLocked={isTenantLocked}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
         />
 
-        {/* Content Body */}
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+        <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
         {activeTab === 'dashboard' && (
           <Dashboard
             cliente={clienteAtivo}
             pedidos={pedidos}
-            titulos={TITULOS_FINANCEIROS_MOCK.filter(
-              (t) => t.cliente_id === clienteAtivo.id
-            )}
+            titulos={titulos.filter((t) => t.cliente_id === clienteAtivo.id)}
             curvaABC={CURVA_ABC_MOCK}
             produtos={produtos}
             onRepetirPedido={handleRepetirPedidoItens}
@@ -752,20 +513,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="bg-white dark:bg-stone-900 border-t border-stone-200 dark:border-stone-800 text-stone-500 text-xs py-4 px-4 mt-auto">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <strong>Portal B2B Multi-Empresa</strong> • Plataforma Corporativa de Compras e Gestão de Pedidos
-          </div>
-          <div className="flex items-center gap-4">
-            <span>Ambiente Corporativo Seguro</span>
-            <span>•</span>
-            <span>Consulta de Limite de Crédito em Tempo Real</span>
-            <span>•</span>
-            <span>Faturamento & Boletos Integrados</span>
-          </div>
-        </div>
+      {/* Barra de status do pé, como a do erp-compras */}
+      <footer className="h-6 shrink-0 px-4 flex items-center gap-4 overflow-hidden whitespace-nowrap border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-[10px] text-stone-500 dark:text-stone-400">
+        <span>Versão {__APP_VERSION__}</span>
+        <span className="truncate">Fornecedor: {empresaAtiva.nome_fantasia}</span>
+        <span className="truncate">Unidade: {clienteAtivo.nome_fantasia}</span>
+        <span className="truncate">Usuário: {usuario.nome}</span>
       </footer>
       </div>
 

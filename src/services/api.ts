@@ -8,6 +8,20 @@ import {
   ItemCarrinho,
 } from '../types';
 
+/** Toda chamada da API passa aqui: 401 = sessão encerrada no servidor, volta ao login */
+async function fetch(url: string, init?: RequestInit): Promise<Response> {
+  const res = await window.fetch(url, init);
+  if (res.status === 401 && localStorage.getItem('b2b_session_user')) {
+    ['b2b_session_user', 'b2b_session_client', 'b2b_session_empresa'].forEach((k) => localStorage.removeItem(k));
+    window.location.reload();
+  }
+  return res;
+}
+
+export async function sair(): Promise<void> {
+  await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+}
+
 export async function fetchDbStatus(): Promise<DbConnectionStatus> {
   try {
     const res = await fetch('/api/db/status');
@@ -19,19 +33,6 @@ export async function fetchDbStatus(): Promise<DbConnectionStatus> {
       latencyMs: 0,
       error: err.message || 'Falha ao conectar com a API',
     };
-  }
-}
-
-export async function seedDatabase(force = false): Promise<{ success: boolean; health?: DbConnectionStatus; message?: string }> {
-  try {
-    const res = await fetch('/api/db/seed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ force }),
-    });
-    return await res.json();
-  } catch (err: any) {
-    return { success: false, message: err.message };
   }
 }
 
