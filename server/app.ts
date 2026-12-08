@@ -82,18 +82,26 @@ function agruparPor<T>(linhas: T[], chave: (linha: T) => string): Map<string, T[
 // SQL compartilhado
 // ------------------------------------------------------------
 
-/** Título vencido no financeiro do ERP: atrasado ou pendente com vencimento passado */
-const SQL_VENCIDO = `(r.status = 'ATRASADO' OR (r.status = 'PENDENTE' AND r.data_vencimento < CURDATE()))`;
+/** Títulos (ti) que são dívida do cliente: fora previsões e recebíveis da operadora de cartão (mesma regra da cobrança do erp-financ e do admin) */
+const SQL_TITULO_CLIENTE = `ti.provisorio = 0 AND ti.origem <> 'cartao_adquirente'`;
 
-/** Limite utilizado: títulos em aberto + pedidos do portal ainda não faturados (mesma conta do admin) */
-const SQL_LIMITE_UTILIZADO = `(COALESCE((SELECT SUM(r.valor) FROM fin_contas_receber r WHERE r.cliente_id = p.id AND r.status IN ('PENDENTE', 'ATRASADO')), 0)
+/** Parcela vencida no financeiro do ERP */
+const SQL_VENCIDO = `(r.status IN ('aberta', 'parcial') AND r.vencimento < CURDATE())`;
+
+/** Parcelas vencidas do cliente p */
+const SQL_VENCIDOS_DO_CLIENTE = `FROM fin_receber_parcelas r JOIN fin_receber_titulos ti ON ti.id = r.titulo_id
+              WHERE ti.pessoa_id = p.id AND ${SQL_TITULO_CLIENTE} AND ${SQL_VENCIDO}`;
+
+/** Limite utilizado: saldo das parcelas em aberto + pedidos do portal ainda não faturados (mesma conta do admin) */
+const SQL_LIMITE_UTILIZADO = `(COALESCE((SELECT SUM(r.saldo) FROM fin_receber_parcelas r JOIN fin_receber_titulos ti ON ti.id = r.titulo_id
+      WHERE ti.pessoa_id = p.id AND ${SQL_TITULO_CLIENTE} AND r.status IN ('aberta', 'parcial')), 0)
    + COALESCE((SELECT SUM(bp.valor_total) FROM b2b_pedidos bp WHERE bp.pessoa_id = p.id AND bp.status IN ('aberto', 'fechado', 'bloqueado')), 0))`;
 
 const SQL_ESTOQUE = `(SELECT COALESCE(SUM(s.quantidade - s.reservado), 0)
     FROM est_estoque_saldo s
     JOIN cad_produtos_lotes l ON l.id = s.lote_id
     JOIN cad_produtos_localizacoes lc ON lc.id = s.localizacao_id
-   WHERE l.produto_id = p.id AND lc.empresa_id = ? AND lc.tipo <> 'virtual')`;
+   WHERE l.produto_id = p.id AND lc.empresa_id = ? AND lc.tipo NOT IN ('virtual', 'terceiros'))`;
 
 /** N-ésima foto do produto (sem variante), na ordem do erp-estoque: a principal primeiro */
 const sqlFoto = (n: number) =>
@@ -193,8 +201,8 @@ async function carregarClientes(ctx: Pick<Ctx, 'empresaId' | 'grupoId'>, ids: nu
     `SELECT p.id, p.nome, p.nome_fantasia, p.cpf_cnpj, p.ie, p.logradouro, p.numero, p.bairro, p.cidade_nome, p.cidade_uf, p.cep,
             p.limite_credito, p.bloqueado, p.ativo, ${COLUNAS_CONTEXTO},
             ${SQL_LIMITE_UTILIZADO} AS limite_utilizado,
-            (SELECT COUNT(*) FROM fin_contas_receber r WHERE r.cliente_id = p.id AND ${SQL_VENCIDO}) AS vencidos_qtd,
-            (SELECT COALESCE(SUM(r.valor), 0) FROM fin_contas_receber r WHERE r.cliente_id = p.id AND ${SQL_VENCIDO}) AS vencidos_total
+            (SELECT COUNT(*) ${SQL_VENCIDOS_DO_CLIENTE}) AS vencidos_qtd,
+            (SELECT COALESCE(SUM(r.saldo), 0) ${SQL_VENCIDOS_DO_CLIENTE}) AS vencidos_total
        FROM cad_pessoas p
       WHERE p.id IN (?) AND p.grupo_id = ? AND p.ativo = 1 AND p.date_delete IS NULL AND p.b2b_liberado = 1
       ORDER BY (SUBSTRING(p.cpf_cnpj, 9, 4) = '0001') DESC, COALESCE(NULLIF(p.nome_fantasia, ''), p.nome)`,
@@ -303,7 +311,7 @@ async function avaliarCredito(db: Consulta, pessoaId: number, valor: number, des
   const [[c]] = await db.query<any[]>(
     `SELECT p.limite_credito, p.bloqueado, p.motivo_bloqueio,
             ${SQL_LIMITE_UTILIZADO} AS utilizado,
-            (SELECT COUNT(*) FROM fin_contas_receber r WHERE r.cliente_id = p.id AND ${SQL_VENCIDO}) AS vencidos,
+            (SELECT COUNT(*) ${SQL_VENCIDOS_DO_CLIENTE}) AS vencidos,
             COALESCE((SELECT valor_total FROM b2b_pedidos WHERE id = ?), 0) AS proprio
        FROM cad_pessoas p WHERE p.id = ? FOR UPDATE`,
     [descontarPedidoId || 0, pessoaId],
@@ -744,18 +752,22 @@ export function createApp() {
     }
   });
 
-  // Títulos do financeiro do ERP (contas a receber do cliente)
+  // Parcelas a receber do cliente no financeiro do ERP: a liquidada com o valor original, a em aberto com o saldo
   app.get('/api/titulos', async (req: Request, res: Response) => {
     try {
       const ctx = ctxDe(req);
       const pessoas = req.query.cliente_id ? [clienteDe(ctx, req.query.cliente_id)] : ctx.pessoas;
       if (!pessoas.length) return res.json([]);
       const [rows] = await pool.query<any[]>(
-        `SELECT r.id, r.cliente_id, r.descricao, r.valor, r.data_emissao, r.data_vencimento, r.data_recebimento,
-                CASE WHEN r.status = 'RECEBIDO' THEN 'liquidado' WHEN ${SQL_VENCIDO} THEN 'vencido' ELSE 'aberto' END AS situacao
-           FROM fin_contas_receber r
-          WHERE r.cliente_id IN (?) AND r.status <> 'CANCELADO'
-          ORDER BY r.data_vencimento`,
+        `SELECT r.id, ti.pessoa_id AS cliente_id, COALESCE(NULLIF(r.documento, ''), ti.numero_documento) AS descricao,
+                CONCAT(r.numero, '/', r.total_parcelas) AS parcela, IF(r.status = 'quitada', r.valor_original, r.saldo) AS valor,
+                ti.data_emissao, r.vencimento AS data_vencimento,
+                (SELECT MAX(b.data_pagamento) FROM fin_receber_baixas b
+                  WHERE b.parcela_id = r.id AND r.status = 'quitada' AND b.estornada_em IS NULL AND b.estorno_de_id IS NULL) AS data_recebimento,
+                CASE WHEN r.status = 'quitada' THEN 'liquidado' WHEN ${SQL_VENCIDO} THEN 'vencido' ELSE 'aberto' END AS situacao
+           FROM fin_receber_parcelas r JOIN fin_receber_titulos ti ON ti.id = r.titulo_id
+          WHERE ti.pessoa_id IN (?) AND ${SQL_TITULO_CLIENTE} AND r.status IN ('aberta', 'parcial', 'quitada')
+          ORDER BY r.vencimento`,
         [pessoas],
       );
       res.json(
@@ -765,7 +777,7 @@ export function createApp() {
           cliente_id: String(t.cliente_id),
           pedido_numero: '',
           numero_documento: t.descricao || `CR-${t.id}`,
-          parcela: '',
+          parcela: t.parcela,
           valor: Number(t.valor),
           data_emissao: t.data_emissao,
           data_vencimento: t.data_vencimento,
